@@ -41,3 +41,42 @@ jobs:
           sudo test -s /etc/ssl/private/ssl-cert-snakeoil.key && echo snakeoil-ok || rc=1
           grep -c generate_host_keys /usr/local/bin/modal-gha-run || { echo "old start script"; rc=1; }
           exit $rc
+
+  gpu-t4:
+    runs-on: modal-t4
+    steps:
+      - uses: actions/checkout@v4
+      - run: nproc && free -g
+
+      - name: GPU visible on the runner
+        run: nvidia-smi
+
+      - name: GPU visible in a CUDA container
+        run: docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+
+      # GPU runners have no cache sidecar, so this shows what actions/cache does without one.
+      - name: Cache test data
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: cache-test
+          key: gpu-cache-test-v1
+
+      - name: Create data on a miss
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p cache-test
+          head -c 50M /dev/urandom > cache-test/blob
+          date -u > cache-test/created-at
+          echo "cache miss: created new data"
+
+      - name: Show what was restored
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          echo "cache hit: data created at $(cat cache-test/created-at)"
+          ls -l cache-test
+
+  gpu-t4-dynamic:
+    runs-on: [modal, "gpu=t4"]
+    steps:
+      - run: nvidia-smi
