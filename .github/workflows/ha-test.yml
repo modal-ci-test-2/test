@@ -1,0 +1,21 @@
+name: HA test
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long each job sleeps"
+        default: "10"
+      label:
+        description: "Runner label"
+        default: "modal-ubuntu-24.04"
+jobs:
+  sleep:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: ${{ inputs.label }}
+    steps:
+      - run: echo "job ${{ matrix.n }} on $(hostname) at $(date -u +%T)"
+      - run: sleep $(( ${{ inputs.minutes }} * 60 ))
+      - run: echo "job ${{ matrix.n }} finished at $(date -u +%T)"
