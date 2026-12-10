@@ -48,3 +48,9 @@ jobs:
     container: python:3.13-slim
     steps:
       - run: python --version && uname -m
+
+  large:
+    runs-on: ${{ inputs.label }}
+    container: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+    steps:
+      - run: python -c 'import torch; print(torch.__version__)'
