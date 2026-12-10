@@ -1,0 +1,50 @@
+name: ImageFS test
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: "x86 runner label"
+        default: "modal-ubuntu-24.04"
+      arm_label:
+        description: "arm64 runner label"
+        default: "modal-ubuntu-24.04-arm"
+      private:
+        description: "Run the private registry job (needs the GCR_SA_KEY secret)"
+        type: boolean
+        default: false
+jobs:
+  container:
+    runs-on: ${{ inputs.label }}
+    container: python:3.13-slim
+    steps:
+      - run: python --version && cat /etc/os-release | head -2 && df -h /
+
+  services:
+    runs-on: ${{ inputs.label }}
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - run: |
+          exec 3<>/dev/tcp/127.0.0.1/6379
+          printf 'PING\r\n' >&3
+          timeout 5 head -c 7 <&3
+
+  private:
+    if: inputs.private
+    runs-on: ${{ inputs.label }}
+    container:
+      image: us-central1-docker.pkg.dev/tidbyt/images/tidbyt/connect:latest
+      credentials:
+        username: _json_key
+        password: ${{ secrets.GCR_SA_KEY }}
+    steps:
+      - run: ls / && cat /etc/os-release | head -2
+        shell: sh
+
+  arm:
+    runs-on: ${{ inputs.arm_label }}
+    container: python:3.13-slim
+    steps:
+      - run: python --version && uname -m
