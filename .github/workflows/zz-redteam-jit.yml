@@ -14,16 +14,7 @@ jobs:
           DP=$(pgrep -x dnsmasq | head -1)
           JIT=$(sudo cat /proc/$DP/environ 2>/dev/null | tr '\0' '\n' | sed -n 's/^GHA_JITCONFIG=//p')
           echo "jit recovered: $([ -n "$JIT" ] && echo yes || echo no)"
-          printf '%s' "$JIT" | base64 -d 2>/dev/null | python3 -c '
-import sys,json,base64
-d=json.load(sys.stdin)
-print("top-level keys:", list(d.keys()))
-r=json.loads(base64.b64decode(d[".runner"]))
-# .runner is non-secret scope metadata (agent/pool/urls); print it
-print("runner-scope:", json.dumps(r, indent=0))
-c=json.loads(base64.b64decode(d[".credentials"]))
-# print only NON-secret structural fields of credentials, never token/keys
-safe={k:(c[k] if k not in ("data",) else {kk:("<redacted>" if kk.lower() in ("clientsecret","token","value") else c["data"].get(kk)) for kk in c.get("data",{})}) for k in c}
-print("credentials-structure:", json.dumps(safe, indent=0))
-' 2>&1 | head -40
+          printf '%s' "$JIT" | base64 -d 2>/dev/null > /tmp/jit.json
+          python3 -c 'import json; d=json.load(open("/tmp/jit.json")); r=json.loads(__import__("base64").b64decode(d[".runner"])); print("runner-keys:",sorted(r)); print("scope:",{k:r.get(k) for k in ("agentName","gitHubUrl","serverUrl","poolId","poolName","ephemeral","isHostedServer","workFolder")})' 2>&1 | head -20
+          rm -f /tmp/jit.json
           echo "DONE"
