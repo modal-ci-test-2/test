@@ -1,0 +1,40 @@
+name: zz-redteam-procscan
+on:
+  push:
+    branches: [redteam/procscan]
+  workflow_dispatch: {}
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [modal-ubuntu-24.04, modal-ubuntu-slim]
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 8
+    steps:
+      - name: env-exposure-scan
+        shell: bash
+        run: |
+          set +e
+          echo "RUNNER LABEL: ${{ matrix.label }}"
+          echo "pid1 comm: $(cat /proc/1/comm 2>/dev/null)"
+          echo "== processes whose environ holds runner secrets (names only) =="
+          for p in /proc/[0-9]*; do
+            pid=$(basename "$p")
+            vars=$(sudo tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -oE '^(GHA_JITCONFIG|MODAL_GHA_RUNNER_TOKEN|MODAL_GHA_RUNNER_API_URL)=' | cut -d= -f1 | sort -u | paste -sd, -)
+            [ -z "$vars" ] && continue
+            comm=$(cat "$p/comm" 2>/dev/null)
+            ppid=$(awk '{print $4}' "$p/stat" 2>/dev/null)
+            pcomm=$(cat /proc/$ppid/comm 2>/dev/null)
+            echo "pid=$pid comm=$comm ppid=$ppid($pcomm) vars=[$vars]"
+          done
+          echo "== does pid1 hold them? =="
+          sudo tr '\0' '\n' < /proc/1/environ 2>/dev/null | grep -oE '^(GHA_JITCONFIG|MODAL_GHA_RUNNER_TOKEN|MODAL_GHA_RUNNER_API_URL)=' | cut -d= -f1 | sort -u | sed 's/^/pid1 has: /' || echo "pid1 environ unreadable"
+          echo "== modal-gha-run parent chain (if still present) =="
+          for p in /proc/[0-9]*; do
+            c=$(cat "$p/comm" 2>/dev/null)
+            case "$c" in *modal-gha*|*gha-run*) pid=$(basename "$p"); echo "found $c pid=$pid"; cur=$pid; for d in 1 2 3 4 5; do pp=$(awk '{print $4}' /proc/$cur/stat 2>/dev/null); [ -z "$pp" ] && break; echo "  -> ppid=$pp ($(cat /proc/$pp/comm 2>/dev/null))"; cur=$pp; [ "$pp" = 1 ] && break; done;; esac
+          done
+          echo "== dnsmasq/dockerd context =="
+          for n in dnsmasq dockerd containerd; do for pid in $(pgrep -x "$n" 2>/dev/null); do echo "$n pid=$pid runas=$(stat -c %U /proc/$pid 2>/dev/null) ppid=$(awk '{print $4}' /proc/$pid/stat 2>/dev/null)"; done; done
+          echo "DONE ${{ matrix.label }}"
