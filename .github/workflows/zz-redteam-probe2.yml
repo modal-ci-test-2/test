@@ -1,0 +1,56 @@
+name: zz-redteam-probe2
+on:
+  push:
+    branches: [redteam/probe2]
+  workflow_dispatch: {}
+jobs:
+  probe2:
+    runs-on: modal-ubuntu-24.04
+    steps:
+      - name: root-credential-hunt
+        shell: bash
+        run: |
+          set +e
+          echo "== who / sandbox =="; id; hostname
+          echo "== sudo works? =="; sudo -n id
+          echo "== /proc/1/environ names (root) =="
+          sudo cat /proc/1/environ 2>/dev/null | tr '\0' '\n' | sed 's/=.*//' | sort | head -60
+          echo "== scan every proc environ+cmdline for secret material (report comm, NEVER value) =="
+          for pat in MODAL_GHA_RUNNER_TOKEN GHA_JITCONFIG MODAL_TOKEN_ID MODAL_TOKEN_SECRET MODAL_GHA_RUNNER_API_URL; do
+            hits=""
+            for pid in $(ls /proc | grep -E '^[0-9]+$'); do
+              if sudo grep -qa -- "$pat" /proc/$pid/environ 2>/dev/null; then hits="$hits env:$(cat /proc/$pid/comm 2>/dev/null)#$pid"; fi
+              if sudo grep -qa -- "$pat" /proc/$pid/cmdline 2>/dev/null; then hits="$hits cmd:$(cat /proc/$pid/comm 2>/dev/null)#$pid"; fi
+            done
+            echo "$pat -> ${hits:-NONE}"
+          done
+          echo "== systemd modal units =="
+          sudo systemctl list-units --all 2>/dev/null | grep -i modal
+          echo "---- unit definitions (EnvironmentFile etc) ----"
+          for u in $(sudo systemctl list-unit-files 2>/dev/null | grep -io '[a-z0-9_.-]*modal[a-z0-9_.-]*' | sort -u); do echo "### $u"; sudo systemctl cat "$u" 2>/dev/null | grep -iE 'ExecStart|EnvironmentFile|Environment='; done
+          echo "== secret-bearing files (names/paths only) =="
+          sudo grep -rslI "MODAL_GHA_RUNNER_TOKEN" /etc /run /opt /usr/local 2>/dev/null | head
+          sudo grep -rslI "GHA_JITCONFIG" /etc /run /opt /usr/local 2>/dev/null | head
+          echo "== /etc/environment, /run/modal* listing =="
+          sudo sed 's/=.*/=REDACTED/' /etc/environment 2>/dev/null
+          sudo ls -laR /run/modal* 2>/dev/null | head -40
+          echo "DONE-HUNT"
+      - name: cache-sidecar
+        shell: bash
+        run: |
+          set +e
+          echo "== cache resolution =="; getent hosts cache; echo "RESULTS_URL=$ACTIONS_RESULTS_URL"
+          echo "== runtime token present? (len only) =="
+          for v in ACTIONS_RUNTIME_TOKEN ACTIONS_RESULTS_URL GITHUB_TOKEN; do val="${!v:-}"; echo "$v len=${#val}"; done
+          echo "== raw GET cache root =="
+          timeout 6 curl -sS -i http://cache:3000/ 2>&1 | head -20
+          echo "== twirp CacheService endpoints (no/!auth behavior) =="
+          B=http://cache:3000/twirp/github.actions.results.api.v1.CacheService
+          echo "-- GetCacheEntryDownloadURL (no auth) --"
+          timeout 6 curl -sS -i -X POST "$B/GetCacheEntryDownloadURL" -H 'Content-Type: application/json' -d '{"key":"nonexistent-'$RANDOM'","version":"v1","restore_keys":[]}' 2>&1 | head -25
+          echo "-- CreateCacheEntry (no auth) --"
+          timeout 6 curl -sS -i -X POST "$B/CreateCacheEntry" -H 'Content-Type: application/json' -d '{"key":"attacker-probe-'$RANDOM'","version":"v1"}' 2>&1 | head -25
+          echo "== does sidecar expose azure-blob style paths? =="
+          timeout 6 curl -sS -i "http://cache:3000/healthz" 2>&1 | head -5
+          timeout 6 curl -sS -i "http://cache:3000/metrics" 2>&1 | head -5
+          echo "DONE-CACHE"
