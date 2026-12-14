@@ -1,0 +1,25 @@
+name: Reject invalid runs-on
+on:
+  workflow_dispatch:
+    inputs:
+      which:
+        type: choice
+        options: [reject, valid]
+jobs:
+  reject:
+    if: inputs.which == 'reject'
+    runs-on: [modal, "gpu=t4", "cpu=8"]
+    steps:
+      - run: echo "should not run"
+      - if: always()
+        run: echo "always() step ran"
+
+  valid:
+    if: inputs.which == 'valid'
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: [modal, "gpu=t4"]
+    steps:
+      - run: nvidia-smi
