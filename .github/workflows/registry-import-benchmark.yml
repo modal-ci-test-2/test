@@ -1,0 +1,16 @@
+name: Registry import benchmark
+
+on:
+  push:
+    branches: [devin/1797458800-registry-import-control]
+
+permissions: {}
+
+jobs:
+  import-torch:
+    runs-on: modal-ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: gcr.io/deeplearning-platform-release/pytorch-gpu.2-4@sha256:1506c291a30a515fa6253a6c6b7e37fc6ac486f7c9f9ca46dc8ccbb3f51c3fbf
+    steps:
+      - run: python -c 'import torch; print(torch.__version__)'
