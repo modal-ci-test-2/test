@@ -1,0 +1,27 @@
+name: cache-test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  cache:
+    runs-on: modal-ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Restore or save cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: cache-test-data
+          key: cache-test-v1
+
+      - name: Create data on a miss
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p cache-test-data
+          head -c 20000000 /dev/urandom > cache-test-data/blob.bin
+
+      - name: Report
+        run: |
+          echo "cache-hit=${{ steps.cache.outputs.cache-hit }}"
+          ls -l cache-test-data
